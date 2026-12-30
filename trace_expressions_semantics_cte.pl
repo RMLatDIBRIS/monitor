@@ -1,4 +1,4 @@
-:- module(trace_expressions,[next/3, may_halt/1, is1/1]).
+:- module(trace_expressions_cte,[next/4, may_halt/1, is1/1]).
 
 :- use_module(library(coinduction)).
 :- coinductive apply_sub_trace_exp/3.
@@ -40,11 +40,11 @@ next(eps, _, _, _) :-
 	fail.
 
 % next transition function (parametric version)
-next(1, _, 1, []) :-
+next(1, _, 1, _) :-
 	!.%% 1 is the universe of all traces
 %% 0 is the empty set of traces, no transion rules
 next(ET : T, E, T, S)  :- !,
-	match(E, ET, S).
+	match_et(E, ET, S).
 
 next(T1\/_, E, T2, S) :-
 	next(T1, E, T2, S),
@@ -78,50 +78,18 @@ next(T1/\T2, E, T, S) :-
 	merge(S1, S2, S),
 	conj(T3, T4, T).
 
-%% version with split (really optimized?) %% important, the cut after apply_sub_trace_exp is essential to avoid divergence in case of failure due to coindcution
-%% legacy clause for just one variable, no need to use a list in this case
-next(var(X, T), E, T3, RetSubs) :-
-	atom(X),
-	!,
-	next(T, E, T1, Subs1),
-	split([X], Subs1, XSubs, RetSubs),
-	apply_sub_trace_exp(XSubs, T1, T2),
-	!,
-	(XSubs == [] ->
-	variables(X, T2, T3);
-	T3 = T2).
+next(let(Vars, TraceExp, Constraints), Event, let(LocalSubs, NewTraceExp), Subs) :-
+	updateSubs(Vars, Subs, UpdatedSubs, LocalSubs),
+	apply_et(Constraints, UpdatedSubs, NewConstraints),
+	call(NewConstraints),
+	next(TraceExp, Event, NewTraceExp, UpdatedSubs).
 
-%% general clause
-next(var(Vars, T), E, T3, RetSubs) :-
-	!,
-	next(T, E, T1, Subs),
-	split(Vars, Subs, SubsVars, RetSubs),
-	apply_sub_trace_exp(SubsVars, T1, T2),
-	unbound(Vars, SubsVars, UVars),
-	!,
-	(UVars == [] ->
-	T3 = T2;
-	variables(UVars, T2, T3)).%% Davide: corrected unbound(Vars,Subs,UVars) into unbound(Vars,SubsVars,UVars): Subs may contain some constraint variables in Vars which must not be instantiated
-	%% generalization for multiple variables to be implemented
-	%% (permanent) conditional filter
-	%% (ET>>T1;T2) = T1/\ET* | T2/\notET*
-	%% beware of this: the new symbol for conditional filter is now (_>>_;_)  (old symbol was ?/3)
-	%% the new symbol for if-then-else is (_?_;_) (old one was ifelse/3)  
-	%% remark on the syntax: >> has higher priority, hence  ET>>T1;T2 is (ET>>T1);T2
-	next((ET >> T1;
-	T2),
-		E,
-		T,
-		S)  :- !,
-	(match(E, ET, S1) ->
-	next(T1, E, T3, S2),
-		T4 = T2,
-		merge(S1, S2, S);
-	next(T2, E, T4, S),
-		T3 = T1),
-	filter(ET, T3, T4, T).   
-
-%% next('?'(ET,T1,T2), E, '?'(ET,T3,T4), S) :- !,match(E,ET,S1) -> next(T1,E,T3,S2),T4=T2,merge(S1, S2, S);next(T2,E,T4,S),T3=T1.       
+next(var(Vars, TraceExp, Constraints), Event, NewTraceExp, Subs) :-
+	%% legacy clause for the term using var/3, deprecated in favor of let/3, but still supported for backward compatibility
+next(let(Vars, TraceExp, Constraints),
+		Event,
+		NewTraceExp,
+		Subs).
 
 %% (permanent) filter
 %% ET>>T1 = T1/\ET* | notET*
@@ -804,7 +772,9 @@ copy_term_with_vars_list([ET1|ETL1], Subs1, [ET2|ETL2], Subs3) :-
 	copy_term_with_vars(ET1, Subs1, ET2, Subs2),
 	copy_term_with_vars_list(ETL1, Subs2, ETL2, Subs3).
 
-% support for global constraints
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%% Support for global constraints
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 %! updateSubs(+Vars:list(atom), +GlobalSubs:dict, -UpdatedGlobalSubs:dict, -LocalSubs:dict) is det.
 
@@ -815,13 +785,20 @@ copy_term_with_vars_list([ET1|ETL1], Subs1, [ET2|ETL2], Subs3) :-
 %% After that, the corresponding list of variables is substituted with the corresponding generated
 %% local substitution LocalSubs.
 
+updateSubs(var(Name), GlobalSubs, UpdatedGlobalSubs, LocalSubs) :-
+	%% legacy clause for just one variable, no need to use a list in this case
+updateSubs([var(Name)],
+		GlobalSubs,
+		UpdatedGlobalSubs,
+		LocalSubs).
+
 updateSubs(Vars, GlobalSubs, UpdatedGlobalSubs, LocalSubs) :-
 	empty_subs(EmptySubs),
 	updateSubs(Vars, GlobalSubs, EmptySubs, UpdatedGlobalSubs, LocalSubs).
 
-updateSubs([VarName|Rest], GlobalSubs, LocalSubs, UpdatedGlobalSubs, UpdatedLocalSubs) :-
-	NewGlobalSubs = GlobalSubs.put(VarName, FreshVar),
-	NewLocalSubs = LocalSubs.put(VarName, FreshVar),
+updateSubs([var(Name)|Rest], GlobalSubs, LocalSubs, UpdatedGlobalSubs, UpdatedLocalSubs) :-
+	NewGlobalSubs = GlobalSubs.put(Name, FreshVar),
+	NewLocalSubs = LocalSubs.put(Name, FreshVar),
 	updateSubs(Rest, NewGlobalSubs, NewLocalSubs, UpdatedGlobalSubs, UpdatedLocalSubs).
 
 updateSubs([], GlobalSubs, LocalSubs, GlobalSubs, LocalSubs).
