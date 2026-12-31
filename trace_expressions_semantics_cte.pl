@@ -1,4 +1,4 @@
-:- module(trace_expressions_cte,[next/4, may_halt/1, is1/1]).
+:- module(trace_expressions_cte,[next/3, may_halt/1, is1/1]).
 
 :- use_module(library(coinduction)).
 :- coinductive apply_sub_trace_exp/3.
@@ -43,8 +43,8 @@ next(eps, _, _, _) :-
 next(1, _, 1, _) :-
 	!.%% 1 is the universe of all traces
 %% 0 is the empty set of traces, no transion rules
-next(ET : T, E, T, S)  :- !,
-	match_et(E, ET, S).
+next(EventAtom : TraceExp, Event, TraceExp, Subs)  :- !,
+	match_et(Event, EventAtom, Subs).
 
 next(T1\/_, E, T2, S) :-
 	next(T1, E, T2, S),
@@ -140,7 +140,7 @@ next(app(gen(X, T1), Arg), E, T3, S) :-
 	eval(Arg, Val),
 	apply_sub_trace_exp([X = Val], T1, T2),
 	!,
-	next(T2, E, T3, S).%% agaian here the cut after apply_sub_trace_exp is essential to avoid divergence in case of failure due to coinduction
+	next(T2, E, T3, S).%% again here the cut after apply_sub_trace_exp is essential to avoid divergence in case of failure due to coinduction
 	%% general clause 
 	next(app(gen(Vars, T1),
 			Args),
@@ -150,7 +150,7 @@ next(app(gen(X, T1), Arg), E, T3, S) :-
 	eval_exps(Vars, Args, Sub),
 	apply_sub_trace_exp(Sub, T1, T2),
 	!,
-	next(T2, E, T3, S).%% agaian here the cut after apply_sub_trace_exp is essential to avoid divergence in case of failure due to coinduction
+	next(T2, E, T3, S).%% again here the cut after apply_sub_trace_exp is essential to avoid divergence in case of failure due to coinduction
 	%% proposal for guarded trace expressions 
 	%% comment: do we really need to return a substitution with solve? According to the ecoop19 calculus guards should be only ground
 	%% this should be more in line with the ecoop19/oopsla19 calculus
@@ -204,27 +204,18 @@ next(times(T1, N), E, T, S) :-
 		times(T1, M),
 		T).
 
-%% proposal for the with operator, to be tested
-%% see the comment on solve/2 for guarded expressions
 
-next(with(ET, T, G), E, T, S) :-
+%% Davide: support for singleton event type pattern
+%% warning: this should be always the last clause for next
+%% thanks to cuts,  nonvar(EventAtom) or other conditions should not be needed on EventAtom
+next(EventAtom, Event, eps, Subs) :-
 	!,
-	match(E, ET, S),
-	apply_sub_pred(S, G, G2),
-	G2.
+	match_et(Event, EventAtom, Subs).
 
-%% proposal for local constant declarations
-next(const(Vars, Exps, T1), E, T3, RetSubs) :-
-	eval_exps(Vars, Exps, Subs),
-	apply_sub_trace_exp(Subs, T1, T2),
-	!,
-	next(T2, E, T3, RetSubs).%% cut after apply_sub_trace_exp is essential to avoid divergence in case of failure due to coinduction
-	%% Davide: support for singleton event type pattern
-	%% warning: this should be always the last clause for next
-	next(ETP, E, eps, S)  :- !,
-	match(E, ETP, S).%%% thanks to cuts,  nonvar(ETP) or other conditions on ETP should not be needed
-	%% eval predicates for arguments of generics: for the moment only number/boolean expressions, strings and atoms are supported
-	num_exp(Exp)  :- Exp =.. [Op|_],
+
+%% eval predicates for arguments of generics: for the moment only number/boolean expressions, strings and atoms are supported
+num_exp(Exp) :-
+	Exp =.. [Op|_],
 	memberchk(Op, [ + , - , /, *]).
 
 eval(Exp, Exp) :-
@@ -785,20 +776,19 @@ copy_term_with_vars_list([ET1|ETL1], Subs1, [ET2|ETL2], Subs3) :-
 %% After that, the corresponding list of variables is substituted with the corresponding generated
 %% local substitution LocalSubs.
 
-updateSubs(var(Name), GlobalSubs, UpdatedGlobalSubs, LocalSubs) :-
 	%% legacy clause for just one variable, no need to use a list in this case
-updateSubs([var(Name)],
-		GlobalSubs,
-		UpdatedGlobalSubs,
-		LocalSubs).
+updateSubs(VarName, GlobalSubs, UpdatedGlobalSubs, LocalSubs) :-
+	atom(VarName),
+	!,
+	updateSubs([VarName], GlobalSubs, UpdatedGlobalSubs, LocalSubs).
 
 updateSubs(Vars, GlobalSubs, UpdatedGlobalSubs, LocalSubs) :-
 	empty_subs(EmptySubs),
 	updateSubs(Vars, GlobalSubs, EmptySubs, UpdatedGlobalSubs, LocalSubs).
 
-updateSubs([var(Name)|Rest], GlobalSubs, LocalSubs, UpdatedGlobalSubs, UpdatedLocalSubs) :-
-	NewGlobalSubs = GlobalSubs.put(Name, FreshVar),
-	NewLocalSubs = LocalSubs.put(Name, FreshVar),
+updateSubs([VarName|Rest], GlobalSubs, LocalSubs, UpdatedGlobalSubs, UpdatedLocalSubs) :-
+	NewGlobalSubs = GlobalSubs.put(VarName, FreshVar),
+	NewLocalSubs = LocalSubs.put(VarName, FreshVar),
 	updateSubs(Rest, NewGlobalSubs, NewLocalSubs, UpdatedGlobalSubs, UpdatedLocalSubs).
 
 updateSubs([], GlobalSubs, LocalSubs, GlobalSubs, LocalSubs).
@@ -842,6 +832,6 @@ apply_et_args([Arg|Rest], Subs, [NewArg|NewRest]) :-
 %  predicate, whose RML-compiler-generated clauses use logical variables.
 
 
-match_et(Event, Atom, Subs) :-
-	apply_et(Atom, Subs, Instance),
+match_et(Event, EventAtom, Subs) :-
+	apply_et(EventAtom, Subs, Instance),
 	match(Event, Instance).
