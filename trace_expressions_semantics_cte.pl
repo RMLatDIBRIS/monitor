@@ -79,14 +79,21 @@ next(T1/\T2, E, T, S) :-
 	conj(T3, T4, T).
 
 next(let(Vars, TraceExp, Constraints), Event, let(LocalSubs, NewTraceExp), Subs) :-
+	!,
 	updateSubs(Vars, Subs, UpdatedSubs, LocalSubs),
 	apply_et(Constraints, UpdatedSubs, NewConstraints),
 	call(NewConstraints),
 	next(TraceExp, Event, NewTraceExp, UpdatedSubs).
 
+next(let(LocalSubs, TraceExp), Event, let(LocalSubs, NewTraceExp), Subs) :-
+	!,
+	UpdatedSubs = Subs.put(LocalSubs),
+	next(TraceExp, Event, NewTraceExp, UpdatedSubs).
+
 next(var(Vars, TraceExp, Constraints), Event, NewTraceExp, Subs) :-
 	%% legacy clause for the term using var/3, deprecated in favor of let/3, but still supported for backward compatibility
-next(let(Vars, TraceExp, Constraints),
+!,
+	next(let(Vars, TraceExp, Constraints),
 		Event,
 		NewTraceExp,
 		Subs).
