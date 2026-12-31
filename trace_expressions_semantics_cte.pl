@@ -834,4 +834,5 @@ apply_et_args([Arg|Rest], Subs, [NewArg|NewRest]) :-
 
 match_et(Event, EventAtom, Subs) :-
 	apply_et(EventAtom, Subs, Instance),
+	!,
 	match(Event, Instance).
